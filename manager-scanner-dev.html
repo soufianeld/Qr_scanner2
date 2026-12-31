@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>SaliShop · Scanner retours</title>
+<meta name="referrer" content="no-referrer">
+<style>
+:root{color-scheme:light;--accent:#70213e;--ink:#332631;--surface:#faf6f8;--border:#e7dce2}
+*{box-sizing:border-box}body{font:16px system-ui,sans-serif;margin:0;background:var(--surface);color:var(--ink)}header{background:var(--accent);color:#fff;padding:14px 18px;padding-top:max(14px,env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;gap:12px}header strong{font-size:19px}header small{display:block;opacity:.85}main{max-width:560px;margin:auto;padding:14px}section{background:white;border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px}h2{font-size:17px;margin:0 0 10px}button{border:0;border-radius:10px;padding:13px 14px;font:600 15px system-ui;cursor:pointer;min-height:44px}button.primary{color:white;background:var(--accent);width:100%}button.secondary{background:#f1e5eb;color:var(--accent)}button:disabled{opacity:.5}#reader{width:100%;min-height:110px;background:#241c23;border-radius:12px;overflow:hidden;color:white}#reader[hidden]{display:none!important}#reader video{width:100%;object-fit:cover}.manual{margin-top:10px;padding-top:12px;border-top:1px solid var(--border)}.manual label{display:block;font-size:14px;font-weight:650;margin-bottom:7px}.manual-row{display:flex;gap:8px;align-items:center}.manual-row input{min-width:0;flex:1;border:1px solid var(--border);border-radius:9px;padding:12px;font-size:16px;background:#fff;color:var(--ink);text-transform:uppercase}.manual-row button{flex:0 0 auto;background:var(--accent);color:white}#reader button{color:var(--ink)}#status{font-size:14px;font-weight:600;padding:10px 0;min-height:35px;overflow-wrap:anywhere}#status.ok{color:#15803d}#status.error{color:#b91c1c}#status.checking{color:#9a5b08}.bar{display:flex;align-items:center;justify-content:space-between;gap:8px}ul{padding:0;margin:8px 0;list-style:none}li{border-top:1px solid var(--border);padding:11px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;overflow-wrap:anywhere}li span{font-size:13px;font-weight:700;flex-shrink:0;text-align:right}li span.approved{color:#15803d}li span.pending{color:#9a5b08}.muted{font-size:13px;color:#786575}.links{display:flex;gap:8px;flex-wrap:wrap}.links>*{flex:1}
+</style>
+<script defer src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+(()=>{'use strict';
+const p=new URLSearchParams(location.hash.slice(1)),token=p.get('session')||'',origin=p.get('origin')||'';
+const validOrigin=/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/i.test(origin);
+const validToken=/^[a-f0-9]{32}$/.test(token);
+const opener=window.opener; const $=id=>document.getElementById(id);
+let ready=false,scanner=null,audio=null,waiting=null,starting=false,running=false,torch=false,difficult=false,switching=false,accepted=new Set(),approvedCodes=new Set(),recent=new Map();
+function notify(text,kind=''){$('status').textContent=text;$('status').className=kind;}
+function send(type,extra={}){if(!opener||!validOrigin||!validToken)return false;try{opener.postMessage({type,session:token,...extra},origin);return true}catch(e){return false}}
+function beep(){try{if(!audio)return;const o=audio.createOscillator(),g=audio.createGain();o.type='square';o.frequency.setValueAtTime(1200,audio.currentTime);g.gain.setValueAtTime(.3,audio.currentTime);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.08)}catch(e){}}
+function detectedTone(){try{if(!audio)return;const o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.setValueAtTime(580,audio.currentTime);g.gain.setValueAtTime(.13,audio.currentTime);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.045)}catch(e){}}
+function unlockAudio(){try{const C=window.AudioContext||window.webkitAudioContext;if(!audio&&C)audio=new C();if(audio?.state==='suspended')audio.resume().catch(()=>{})}catch(e){}}
+function normalize(v){return String(v??'').trim().replace(/^#\s*/,'').trim().toUpperCase()}
+function addRow(code,approved,previous,nature){const row=document.createElement('li'),id=document.createElement('div'),badge=document.createElement('span');id.textContent=code;if(typeof nature==='string'&&nature.trim()){const sub=document.createElement('div');sub.className='muted';sub.textContent=nature;id.append(sub)}badge.textContent=approved?'Déjà approuvé ✓':previous?'Déjà scanné · À approuver':'À approuver';badge.className=approved?'approved':'pending';row.append(id,badge);$('history').prepend(row);$('count').textContent=accepted.size+' colis';}
+function scan(raw){const code=normalize(raw);if(!ready||waiting||!code||code.length>100||accepted.has(code))return;const now=Date.now();if(now-(recent.get(code)||0)<2500)return;recent.set(code,now);if(recent.size>200)recent.delete(recent.keys().next().value);waiting=code;detectedTone();notify('Code lu · vérification : '+code,'checking');if(!send('SS_RETURN_SCAN',{code})){waiting=null;notify('Connexion au Manager perdue. Revenez au Manager.','error');return;}setTimeout(()=>{if(waiting===code){waiting=null;notify('Pas de réponse du Manager. Rescannez ce colis.','error')}},15000)}
+window.addEventListener('message',e=>{if(!validOrigin||e.origin!==origin||e.source!==opener||e.data?.session!==token)return;const d=e.data;if(d.type==='SS_RETURN_READY'){ready=true;$('start').disabled=false;$('scanMode').disabled=false;$('manualAdd').disabled=false;notify('Connecté au Manager. Démarrez la caméra.','ok');}else if(d.type==='SS_RETURN_ACK'&&d.code===waiting){waiting=null;if(d.ok){const approved=d.approved===true,previous=d.alreadyScanned===true;if(approved)approvedCodes.add(d.code);if(!accepted.has(d.code)){accepted.add(d.code);addRow(d.code,approved,previous,d.nature);beep()}notify((approved?'Déjà approuvé : ':previous?'Déjà scanné, à approuver : ':'Scanné, à approuver : ')+d.code,'ok')}else{notify(d.message||'Code non reconnu comme retour.','error')}}});
+const handshake=()=>{if(ready)return;if(!send('SS_RETURN_HELLO'))notify('Ouvrez ce scanner depuis Gestion de retour.','error');};handshake();let hello=setInterval(()=>{if(ready){clearInterval(hello);return}handshake()},1000);
+function renderMode() {
+  $('scanMode').textContent=difficult?'Mode normal (15 FPS)':'Scan difficile';
+  $('scanMode').setAttribute('aria-pressed',String(difficult));
+  $('modeHint').hidden=!difficult;
+}
+function cameraConfig(){
+  return difficult?{fps:8}:{fps:15,qrbox:(w,h)=>{const side=Math.min(250,Math.floor(w*.9),Math.floor(h*.9));return {width:side,height:side}}};
+}
+async function startCamera(){
+  unlockAudio();if(!ready||scanner||starting)return;
+  if(!window.Html5Qrcode){notify('Bibliothèque indisponible. Actualisez puis réessayez.','error');return;}
+  starting=true;$('start').disabled=true;$('scanMode').disabled=true;$('reader').hidden=false;
+  let current=null;try{
+    current=new Html5Qrcode('reader');scanner=current;
+    // Normal mode is unchanged. Difficult mode scans the complete video frame;
+    // no fixed square crops off the long barcode or a damaged QR margin.
+    await current.start({facingMode:'environment'},cameraConfig(),scan,()=>{});
+    running=true;$('start').hidden=true;$('stop').hidden=false;
+    try{
+      const caps=current.getRunningTrackCapabilities();
+      $('torch').hidden=!caps.torch;
+      if(difficult&&Array.isArray(caps.focusMode)&&caps.focusMode.includes('continuous')){
+        try{await current.applyVideoConstraints({advanced:[{focusMode:'continuous'}]});}catch(e){}
+      }
+    }catch(e){$('torch').hidden=true}
+    notify(difficult?'Scan difficile actif. Présentez le QR ou le code-barres entier.':'Caméra active. Présentez le code.','ok');
+  }catch(e){
+    if(current){try{if(running)await current.stop();}catch(err){}try{current.clear()}catch(err){}}
+    scanner=null;running=false;$('reader').hidden=true;$('start').hidden=false;
+    notify('Caméra inaccessible : '+(e?.message||String(e))+'. Autorisez la caméra puis réessayez.','error');
+  }finally{starting=false;$('start').disabled=!ready;$('scanMode').disabled=false;}
+}
+$('start').onclick=()=>{if(!switching)startCamera()};
+async function stop(){
+  if(starting)return;const current=scanner;scanner=null;
+  if(current){try{if(running)await current.stop();}catch(e){}try{current.clear()}catch(e){}}
+  running=false;torch=false;$('reader').hidden=true;$('start').hidden=false;$('stop').hidden=true;$('torch').hidden=true;$('torch').textContent='Flash';
+}
+$('scanMode').onclick=async()=>{
+  if(starting||switching||!ready)return;
+  if(waiting){notify('Un colis est en cours de vérification. Patientez.','error');return;}
+  const wasRunning=running,previous=difficult;
+  switching=true;$('scanMode').disabled=true;$('start').disabled=true;$('stop').disabled=true;
+  try{
+    if(wasRunning)await stop();
+    difficult=!previous;renderMode();
+    if(wasRunning)await startCamera();
+    if(wasRunning&&!running){
+      difficult=previous;renderMode();
+      await startCamera(); // safe fallback to the previously working mode
+    }else if(!wasRunning)notify(difficult?'Scan difficile sélectionné. Démarrez la caméra.':'Mode normal sélectionné. Démarrez la caméra.','ok');
+  }finally{switching=false;$('start').disabled=!ready;$('stop').disabled=false;$('scanMode').disabled=false;}
+};
+renderMode();
+ $('manualForm').onsubmit=e=>{e.preventDefault();unlockAudio();const field=$('manualInput'),code=normalize(field.value);if(!ready){notify('Connexion au Manager en cours.','error');return;}if(waiting){notify('Un colis est en cours de vérification. Patientez.','error');return;}if(!/^[-A-Z0-9]{1,100}$/.test(code)){notify('Saisissez un Tracking ID valide.','error');return;}if(accepted.has(code)){notify(approvedCodes.has(code)?'Ce colis est déjà approuvé.':'Ce colis est déjà scanné, à approuver.','ok');return;}recent.delete(code);scan(code);if(waiting===code)field.value='';};$('stop').onclick=()=>{if(!switching)stop()};$('torch').onclick=async()=>{if(!scanner||!running)return;try{await scanner.applyVideoConstraints({advanced:[{torch:!torch}]});torch=!torch;$('torch').textContent=torch?'Éteindre flash':'Flash'}catch(e){notify('Flash indisponible sur cet appareil.')}};
+$('done').onclick=async()=>{if(starting||switching){notify('Ouverture de la caméra en cours.');return;}if(waiting){notify('Un colis est en cours de vérification.','error');return;}await stop();send('SS_RETURN_DONE');window.close();notify('Revenez au Manager pour valider les scans.','ok')};
+window.addEventListener('pagehide',()=>{if(scanner&&running)scanner.stop().catch(()=>{});});
+if(!opener||!validOrigin||!validToken){$('start').disabled=true;notify('Ouvrez le scanner depuis SaliShop Manager.','error');}
+})();
+});
+</script>
+</head><body>
+<header><div><strong>SaliShop</strong><small>Gestion de retour · Scanner direct</small></div><button class="secondary" id="done">Terminer</button></header>
+<main><section><h2>Scanner le code</h2><button class="primary" id="start" disabled>Démarrer caméra</button><div id="reader" aria-label="Aperçu caméra" hidden></div><div class="links"><button class="secondary" id="stop" hidden>Arrêter caméra</button><button class="secondary" id="torch" hidden>Flash</button></div><button class="secondary" id="scanMode" disabled aria-pressed="false" style="width:100%;margin-top:8px">Scan difficile</button><p id="modeHint" class="muted" hidden>Zone complète · 8 FPS · QR et code-barres. Gardez le code net et entier dans l’image.</p><div id="status" role="status" aria-live="polite">Connexion au Manager…</div><form class="manual" id="manualForm"><label for="manualInput">Tracking ID manuel</label><div class="manual-row"><input id="manualInput" type="text" placeholder="GSA…" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="100" required><button type="submit" id="manualAdd" disabled>Ajouter</button></div></form></section>
+<section><div class="bar"><h2>Colis scannés</h2><strong id="count">0 colis</strong></div><p class="muted">Son bref : code lu. Bip habituel : retour vérifié par le Manager. Seuls les colis à approuver nécessitent une validation finale.</p><ul id="history"></ul></section></main>
+</body></html>
